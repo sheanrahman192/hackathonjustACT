@@ -1,0 +1,8 @@
+# Trained weights: >100MB safetensors exceed GitHub's file limit. Canonical
+# copies live in the Modal volume (so101-checkpoints); re-fetch with
+#   modal volume get so101-checkpoints <job>/checkpoints/last/pretrained_model ./act_checkpoint
+act_checkpoint/
+act_checkpoint_h100/
+
+__pycache__/
+sweep_*.json
