@@ -31,11 +31,26 @@ def _modal(args, app_name=None, detach=False):
     if app_name:
         env["ACT_APP_NAME"] = app_name
     cmd = [MODAL, "run"] + (["--detach"] if detach else []) + args
-    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=HERE, env=env)
-    out = proc.stdout + proc.stderr
-    if proc.returncode != 0 and not detach:
-        sys.exit(f"FAILED: {' '.join(cmd)}\n{out[-2000:]}")
-    return out
+    if not detach:
+        proc = subprocess.run(cmd, capture_output=True, text=True, cwd=HERE, env=env)
+        out = proc.stdout + proc.stderr
+        if proc.returncode != 0:
+            sys.exit(f"FAILED: {' '.join(cmd)}\n{out[-2000:]}")
+        return out
+    # `modal run --detach` streams logs until the job ENDS (hours) — it does not
+    # return after launching. Read just far enough to capture the app URL, then
+    # drop the local client; the detached app keeps running server-side.
+    proc = subprocess.Popen(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, cwd=HERE, env=env
+    )
+    url = "URL-not-found"
+    for line in proc.stdout:
+        m = URL_RE.search(line)
+        if m:
+            url = m.group(0)
+            break
+    proc.terminate()
+    return url
 
 
 def main():
@@ -60,7 +75,7 @@ def main():
     for task, idxs in groups.items():
         slug = _slug(task)
         app_name = f"act-{short}-{slug}"[:60].rstrip("-")
-        out = _modal(
+        url = _modal(
             [
                 "act_train.py::train_task",
                 "--repo-id", args.repo_id,
@@ -72,8 +87,6 @@ def main():
             app_name=app_name,
             detach=True,
         )
-        m = URL_RE.search(out)
-        url = m.group(0) if m else "URL-not-found"
         jobs[app_name] = {
             "task": task,
             "kind": "per-task ACT (A100-80GB)",
@@ -85,7 +98,7 @@ def main():
         print(f"      {app_name}: {url}")
 
     app_name = f"act-{short}-mixed"
-    out = _modal(
+    url = _modal(
         [
             "act_train.py::train_mixed",
             "--repo-id", args.repo_id,
@@ -94,8 +107,6 @@ def main():
         app_name=app_name,
         detach=True,
     )
-    m = URL_RE.search(out)
-    url = m.group(0) if m else "URL-not-found"
     jobs[app_name] = {
         "task": f"ALL {len(groups)} tasks (visually conditioned)",
         "kind": "mixed ACT (H100)",

@@ -443,8 +443,17 @@ def infer(
 DEFAULT_TASK = "Pick up the red block and place it on the black rectangle"
 
 
+# Which /checkpoints/<job> dir the endpoint serves is baked in at deploy time:
+#   ACT_APP_NAME=act-serve-all-tasks ACT_CKPT_JOB=<ds>_mixed modal deploy act_train.py
+# Each deploy under a different ACT_APP_NAME yields its own labeled
+# https://<workspace>--<app-name>-actserver-predict.modal.run URL.
+serve_image = image.pip_install("fastapi[standard]").env(
+    {"ACT_CKPT_JOB": os.environ.get("ACT_CKPT_JOB", "")}
+)
+
+
 @app.cls(
-    image=image.pip_install("fastapi[standard]"),
+    image=serve_image,
     gpu="L4",
     timeout=60 * 10,
     scaledown_window=300,
@@ -475,7 +484,7 @@ class ACTServer:
         from lerobot.policies.factory import make_policy, make_pre_post_processors
 
         os.environ["HF_LEROBOT_HOME"] = "/dataset"
-        job = self.repo_id.split("/")[-1]
+        job = os.environ.get("ACT_CKPT_JOB") or self.repo_id.split("/")[-1]
         ckpt = f"/checkpoints/{job}/checkpoints/{self.checkpoint}/pretrained_model"
 
         cfg = PreTrainedConfig.from_pretrained(ckpt)
